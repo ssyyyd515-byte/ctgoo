@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>FPS Multiplayer - Rooms & Auth</title>
+    <style>
+        :root { --hud-color: #00ffcc; --health-color: #ff4c4c; --ammo-color: #ffdd57; }
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; user-select: none; -webkit-user-select: none; touch-action: none; }
+        #game-container { width: 100vw; height: 100vh; position: relative; display: none; }
+        canvas { display: block; }
+
+        /* Main Menu & UI */
+        #main-menu { position: fixed; top:0; left:0; width:100%; height:100%; background: linear-gradient(135deg, #1e1e24 0%, #0f1011 100%); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 2000; color: white; }
+        #main-menu h1 { font-size: 48px; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 2px; background: -webkit-linear-gradient(#fff, #999); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        #main-menu input { padding: 12px; font-size: 18px; border-radius: 8px; border: none; margin: 15px 0; width: 250px; text-align: center; background: #333; color: white; outline: none; }
+        .menu-btn { background: #007bff; color: white; border: none; padding: 12px 25px; font-size: 18px; border-radius: 8px; cursor: pointer; margin: 5px; transition: 0.2s; font-weight: bold; text-transform: uppercase; }
+        .menu-btn:hover { background: #0056b3; transform: scale(1.05); }
+        .menu-btn.google { background: #db4437; }
+        .menu-btn.google:hover { background: #b33a2e; }
+        .menu-btn.play { background: #28a745; }
+        .menu-btn.play:hover { background: #1e7e34; }
+
+        /* Overlays */
+        #portrait-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.95); color: white; z-index: 1000; flex-direction: column; justify-content: center; align-items: center; text-align: center; }
+        #portrait-overlay svg { width: 80px; height: 80px; margin-bottom: 20px; fill: white; animation: rotate-phone 1.5s infinite ease-in-out alternate; }
+        @keyframes rotate-phone { from { transform: rotate(0deg); } to { transform: rotate(90deg); } }
+        @media screen and (orientation: portrait) { #portrait-overlay { display: flex !important; } }
+
+        #win-screen { display: none; position: fixed; top:0; left:0; width:100%; height:100%; background: rgba(0,0,0,0.85); color: white; z-index: 1500; flex-direction: column; justify-content: center; align-items: center; text-align: center; }
+        #win-screen h1 { font-size: 64px; color: #ffd700; text-shadow: 2px 2px 10px #000; }
+        
+        #damage-overlay { position: fixed; top:0; left:0; width:100%; height:100%; pointer-events: none; z-index: 50; background: radial-gradient(circle, transparent 50%, rgba(255,0,0,0) 100%); transition: background 0.1s; }
+
+        /* Crosshair */
+        #crosshair { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; z-index: 10; }
+        #crosshair .line { position: absolute; background: rgba(255,255,255,0.8); box-shadow: 0 0 2px rgba(0,0,0,0.8); }
+        #crosshair .line.top { width: 2px; height: 10px; top: -15px; left: -1px; }
+        #crosshair .line.bottom { width: 2px; height: 10px; bottom: -15px; left: -1px; }
+        #crosshair .line.left { width: 10px; height: 2px; left: -15px; top: -1px; }
+        #crosshair .line.right { width: 10px; height: 2px; right: -15px; top: -1px; }
+
+        /* HUD & Leaderboard */
+        #hud { position: absolute; bottom: 20px; right: 20px; color: white; text-align: right; pointer-events: none; z-index: 10; }
+        #health-val { font-size: 32px; font-weight: bold; color: var(--health-color); display: inline; margin-left: 10px;}
+        #weapon-name { font-size: 24px; font-weight: bold; color: var(--ammo-color); display: block; text-transform: uppercase; }
+        #ammo-val { font-size: 32px; font-weight: bold; color: var(--ammo-color); display: inline; }
+        #ammo-reserve { font-size: 20px; color: #aaa; display: inline; margin-left: 5px; }
+        #skin-indicator { font-size: 16px; color: #fff; margin-top: 5px; text-transform: uppercase; }
+        
+        #leaderboard { position: absolute; top: 20px; right: 20px; background: rgba(0,0,0,0.5); color: white; padding: 10px; border-radius: 8px; z-index: 10; min-width: 200px; pointer-events: none; }
+        #leaderboard h3 { margin: 0 0 10px 0; text-align: center; font-size: 16px; color: #00ffcc; }
+        #leaderboard table { width: 100%; border-collapse: collapse; font-size: 14px; }
+        #leaderboard td { padding: 4px 8px; }
+        #leaderboard .lb-name { text-align: left; }
+        #leaderboard .lb-kills { text-align: right; color: var(--ammo-color); }
+
+        /* Mobile Controls */
+        #mobile-controls { display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 20; }
+        @media (pointer: coarse) { #mobile-controls { display: block; } }
+        #joystick-zone { position: absolute; left: 0; top: 0; width: 40%; height: 100%; pointer-events: auto; }
+        #joystick-base { position: absolute; bottom: 60px; left: 60px; width: 120px; height: 120px; border-radius: 50%; background: rgba(255,255,255,0.1); border: 2px solid rgba(255,255,255,0.3); }
+        #joystick-stick { position: absolute; top: 20px; left: 20px; width: 80px; height: 80px; border-radius: 50%; background: rgba(255,255,255,0.4); }
+        #look-zone { position: absolute; right: 0; top: 0; width: 60%; height: 100%; pointer-events: auto; }
+        .mobile-btn { position: absolute; border-radius: 50%; display: flex; justify-content: center; align-items: center; font-weight: bold; font-size: 14px; color: rgba(255,255,255,0.8); pointer-events: auto; text-transform: uppercase; border: 2px solid rgba(255,255,255,0.5); }
+        #btn-shoot { bottom: 40px; right: 40px; width: 100px; height: 100px; background: rgba(255,50,50,0.4); border-color: rgba(255,50,50,0.8); }
+        #btn-jump { bottom: 160px; right: 50px; width: 70px; height: 70px; background: rgba(255,255,255,0.2); }
+        #btn-reload { bottom: 50px; right: 160px; width: 70px; height: 70px; background: rgba(255,221,87,0.2); border-color: rgba(255,221,87,0.5); }
+        #btn-switch { bottom: 160px; left: 200px; width: 70px; height: 70px; background: rgba(0,255,255,0.2); border-color: rgba(0,255,255,0.5); }
+        #btn-skin { bottom: 60px; left: 200px; width: 70px; height: 70px; background: rgba(255,0,255,0.2); border-color: rgba(255,0,255,0.5); }
+    </style>
+</head>
+<body>
+
+    <!-- MAIN MENU -->
+    <div id="main-menu">
+        <h1>Web FPS</h1>
+        <button id="btn-google" class="menu-btn google">Sign in with Google</button>
+        <input type="text" id="username-input" placeholder="Enter Username" maxlength="15" disabled>
+        <button id="btn-play" class="menu-btn play" disabled>Find Match</button>
+    </div>
+
+    <!-- WIN SCREEN -->
+    <div id="win-screen">
+        <h1 id="winner-text">PLAYER WINS</h1>
+        <p>Next match starting soon...</p>
+    </div>
+
+    <div id="portrait-overlay">
+        <svg viewBox="0 0 24 24"><path d="M16.5 2.5h-9C6.67 2.5 6 3.17 6 4v16c0 .83.67 1.5 1.5 1.5h9c.83 0 1.5-.67 1.5-1.5V4c0-.83-.67-1.5-1.5-1.5zM16 19H8V5h8v14z"/></svg>
+        <h2>Please Rotate Your Device</h2>
+        <p>This game requires Landscape mode.</p>
+    </div>
+
+    <div id="game-container">
+        <div id="damage-overlay"></div>
+        <div id="crosshair"><div class="line top"></div><div class="line bottom"></div><div class="line left"></div><div class="line right"></div></div>
+        
+        <div id="hud">
+            <span id="health-val">100</span> ❤️
+            <span id="weapon-name">Pistol</span>
+            <span id="ammo-val">12</span> <span id="ammo-reserve">/ 48</span>
+            <div id="skin-indicator">Skin: Default</div>
+        </div>
+
+        <div id="leaderboard">
+            <h3>KILLS (20 TO WIN)</h3>
+            <table id="lb-table"><tbody></tbody></table>
+        </div>
+
+        <div id="mobile-controls">
+            <div id="joystick-zone"><div id="joystick-base"><div id="joystick-stick"></div></div></div>
+            <div id="look-zone"></div>
+            <div id="btn-shoot" class="mobile-btn">FIRE</div>
+            <div id="btn-jump" class="mobile-btn">JUMP</div>
+            <div id="btn-reload" class="mobile-btn">R</div>
+            <div id="btn-switch" class="mobile-btn">SWITCH</div>
+            <div id="btn-skin" class="mobile-btn">SKIN</div>
+        </div>
+    </div>
+    
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="/socket.io/socket.io.js"></script>
+
+
+    <!-- Firebase Libraries (v8 compat for easiest setup) -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+    
+    <script>
+                // ==========================================
+        // 1. FIREBASE CONFIGURATION (المحدثة برابط القاعدة)
+        // ==========================================
+        const firebaseConfig = {
+            apiKey: "AIzaSyCxUwCdstsjauvBBrYV9sPt3IfatfKW5pA",
+            authDomain: "game-weaver-jgpft.firebaseapp.com",
+            // أضفت لك هذا السطر ليرتبط بالقاعدة التي أنشأتها
+            databaseURL: "https://game-weaver-jgpft-default-rtdb.europe-west1.firebasedatabase.app/",
+            projectId: "game-weaver-jgpft",
+            storageBucket: "game-weaver-jgpft.firebasestorage.app",
+            messagingSenderId: "477428335732",
+            appId: "1:477428335732:web:d397748556b40184083d21"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database(); // تعريف قاعدة البيانات
+        const provider = new firebase.auth.GoogleAuthProvider();
+        let myName = "Guest";
+        let myUID = ""; // سنحتاج هذا لحفظ بيانات اللاعب بشكل فريد
+
+        // دالة لحفظ اللاعب في قاعدة البيانات عند الدخول
+        async function savePlayerToDB(user) {
+            await db.ref('players/' + user.uid).update({
+                name: user.displayName || "Player",
+                photo: user.photoURL,
+                lastSeen: Date.now()
+            });
+        }
+
+        // UI References
+        const btnGoogle = document.getElementById('btn-google');
+        const btnPlay = document.getElementById('btn-play');
+        const usernameInput = document.getElementById('username-input');
+
+        btnGoogle.onclick = async () => {
+            try {
+                const result = await firebase.auth().signInWithPopup(provider);
+                const user = result.user;
+                myUID = user.uid; // حفظ الـ ID الخاص باللاعب
+
+                // حفظ المعلومات في قاعدة البيانات فوراً
+                await savePlayerToDB(user);
+
+                usernameInput.value = user.displayName || "Player";
+                usernameInput.disabled = false;
+                btnPlay.disabled = false;
+                btnGoogle.innerText = "Logged In ✔";
+                btnGoogle.disabled = true;
+                
+                console.log("Player data saved to Firebase!");
+            } catch (error) {
+                console.error("Auth error:", error);
+                alert("Login failed.");
+            }
+        };
+
+
+        btnPlay.onclick = () => {
+            myName = usernameInput.value.trim() || "Anonymous";
+            mainMenu.style.display = 'none';
+            gameContainer.style.display = 'block';
+            initGame();
+        };
+
+        // ==========================================
+        // 2. THREE.JS & GAME LOGIC
+        // ==========================================
+        let socket;
+        const remotePlayers = {};
+        const remotePlayerMeshes = []; // For Raycasting
+        let matchFrozen = false;
+
+        // Three Setup
+        const container = document.getElementById('game-container');
+        const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || ('ontouchstart' in window);
+        const PLAYER_HEIGHT = 1.7;
+        
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87ceeb);
+        scene.fog = new THREE.Fog(0x87ceeb, 10, 50);
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.rotation.order = 'YXZ';
+        camera.position.set(0, PLAYER_HEIGHT, 5);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        container.appendChild(renderer.domElement);
+
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.4); scene.add(ambientLight);
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight.position.set(10, 20, 10); dirLight.castShadow = true;
+        dirLight.shadow.camera.near = 0.1; dirLight.shadow.camera.far = 50;
+        dirLight.shadow.camera.left = -25; dirLight.shadow.camera.right = 25;
+        dirLight.shadow.camera.top = 25; dirLight.shadow.camera.bottom = -25;
+        scene.add(dirLight);
+
+        // Environment
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(50, 50), new THREE.MeshLambertMaterial({ color: 0x3d3d3d }));
+        floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+        const wallMat = new THREE.MeshLambertMaterial({ color: 0x8c8c8c });
+        const obstacles = [];
+        function createWall(w, h, d, x, y, z) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; scene.add(m); obstacles.push(m); }
+        createWall(50, 4, 1, 0, 2, -25); createWall(50, 4, 1, 0, 2, 25); createWall(1, 4, 50, -25, 2, 0); createWall(1, 4, 50, 25, 2, 0);
+        const boxMat = new THREE.MeshLambertMaterial({ color: 0xc2956b });
+        function createBox(w, h, d, x, z) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), boxMat); m.position.set(x, h/2, z); m.castShadow = true; m.receiveShadow = true; scene.add(m); obstacles.push(m); }
+        createBox(3, 3, 3, 5, -5); createBox(4, 2, 2, -8, 4); createBox(5, 1.5, 5, 0, -15);
+
+        // Weapons & Skins
+        const weaponDefs = [
+            { name: 'Pistol', damage: 20, auto: false, fireRate: 300, reloadTime: 1200, maxAmmo: 12, reserve: 48, range: 100 },
+            { name: 'Rifle', damage: 30, auto: true, fireRate: 100, reloadTime: 2500, maxAmmo: 30, reserve: 90, range: 100 },
+            { name: 'Knife', damage: 50, auto: false, fireRate: 500, reloadTime: 0, maxAmmo: Infinity, reserve: Infinity, range: 3 }
+        ];
+        const skinDefs = [
+            { name: 'Default', color: 0x333333, emissive: 0x000000 },
+            { name: 'Gold', color: 0xffd700, emissive: 0x332200 },
+            { name: 'Neon', color: 0x00ffff, emissive: 0x00ffff }
+        ];
+
+        let currentWeaponIndex = 0, currentSkinIndex = 0, currentAmmo = 12, currentReserve = 48, health = 100, isReloading = false, canShoot = true, isAlive = true;
+        
+        const gunGroup = new THREE.Group();
+        const gunMaterial = new THREE.MeshLambertMaterial({ color: skinDefs[0].color, emissive: skinDefs[0].emissive });
+        const gunBody = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.15, 0.6), gunMaterial); gunBody.position.z = -0.3; gunGroup.add(gunBody);
+        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, 0.1), gunMaterial); handle.position.set(0, -0.1, -0.1); handle.rotation.x = Math.PI / 8; gunGroup.add(handle);
+        const muzzleFlash = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffff00, transparent: true, opacity: 0 })); muzzleFlash.position.z = -0.6; gunGroup.add(muzzleFlash);
+        camera.add(gunGroup); gunGroup.position.set(0.3, -0.3, -0.5); scene.add(camera);
+
+        function applyWeaponSkin() { const skin = skinDefs[currentSkinIndex]; gunMaterial.color.setHex(skin.color); gunMaterial.emissive.setHex(skin.emissive); document.getElementById('skin-indicator').innerText = `Skin: ${skin.name}`; }
+        function switchWeapon(index) { if (isReloading || index === currentWeaponIndex) return; currentWeaponIndex = index; const wep = weaponDefs[currentWeaponIndex]; currentAmmo = wep.maxAmmo; currentReserve = wep.reserve; if (wep.name === 'Knife') { gunBody.scale.set(1, 0.5, 0.3); handle.position.y = -0.05; } else { gunBody.scale.set(1, 1, 1); handle.position.y = -0.1; } updateHUD(); }
+        function updateHUD() { const wep = weaponDefs[currentWeaponIndex]; document.getElementById('health-val').innerText = health; document.getElementById('weapon-name').innerText = wep.name; document.getElementById('ammo-val').innerText = wep.name === 'Knife' ? '∞' : currentAmmo; document.getElementById('ammo-reserve').innerText = wep.name === 'Knife' ? '' : `/ ${currentReserve}`; }
+
+        // Remote Players Rendering
+        function addRemotePlayer(data) {
+            const group = new THREE.Group(); group.userData.socketId = data.id;
+            const bodyMat = new THREE.MeshLambertMaterial({ color: 0xff0000 });
+            const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.4, 1.0, 4, 8), bodyMat); body.position.y = 1.0; body.castShadow = true; group.add(body);
+            const wepMat = new THREE.MeshLambertMaterial({ color: 0x333333 }); const wep = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.15, 0.6), wepMat); wep.position.set(0.4, 1.2, -0.3); group.add(wep);
+            const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 64; const ctx = canvas.getContext('2d'); ctx.fillStyle = 'white'; ctx.font = '24px Arial'; ctx.fillText(data.name, 10, 40);
+            const texture = new THREE.CanvasTexture(canvas); const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture })); sprite.position.y = 2.2; sprite.scale.set(2, 0.5, 1); group.add(sprite);
+            group.position.set(data.x, data.y, data.z); scene.add(group);
+            remotePlayers[data.id] = { mesh: group, wepMat, bodyMat, isAlive: data.isAlive };
+            remotePlayerMeshes.push(body); // For raycasting
+        }
+        
+        function createRemoteTracer(mesh, rotY) { const origin = new THREE.Vector3(mesh.position.x, mesh.position.y + 1.2, mesh.position.z); const dir = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0,1,0), rotY); const points = [origin, origin.clone().add(dir.multiplyScalar(5))]; const geometry = new THREE.BufferGeometry().setFromPoints(points); const material = new THREE.LineBasicMaterial({ color: 0xffff00 }); const line = new THREE.Line(geometry, material); scene.add(line); setTimeout(() => { scene.remove(line); geometry.dispose(); material.dispose(); }, 100); }
+
+        // Shooting System
+        const raycaster = new THREE.Raycaster(); const screenCenter = new THREE.Vector2(0, 0); let shootInterval = null;
+        function startShooting() { if (shootInterval || !isAlive || matchFrozen) return; shoot(); if (weaponDefs[currentWeaponIndex].auto) { shootInterval = setInterval(shoot, weaponDefs[currentWeaponIndex].fireRate); } }
+        function stopShooting() { clearInterval(shootInterval); shootInterval = null; }
+
+        function shoot() {
+            const wep = weaponDefs[currentWeaponIndex];
+            if (!canShoot || isReloading || currentAmmo <= 0 || !isAlive || matchFrozen) return;
+            if (wep.name !== 'Knife') currentAmmo--;
+            canShoot = false; muzzleFlash.material.opacity = 1; setTimeout(() => muzzleFlash.material.opacity = 0, 50); gunGroup.rotation.x = -0.1; setTimeout(() => gunGroup.rotation.x = 0, 100);
+            
+            raycaster.setFromCamera(screenCenter, camera); raycaster.far = wep.range;
+            // Raycast against both walls AND players
+            const intersects = raycaster.intersectObjects([...obstacles, ...remotePlayerMeshes]);
+            
+            if (intersects.length > 0) {
+                const hitObj = intersects[0].object;
+                // Check if what we hit is a remote player body
+                const targetId = hitObj.parent?.userData?.socketId;
+                if (targetId && remotePlayers[targetId]?.isAlive) {
+                    socket.emit('hitPlayer', { targetId, weapon: currentWeaponIndex });
+                }
+            }
+
+            socket.emit('playerShot', { rotY: camera.rotation.y });
+            setTimeout(() => canShoot = true, wep.fireRate);
+            if (currentAmmo <= 0 && wep.name !== 'Knife') reload();
+            updateHUD();
+        }
+
+        function reload() { const wep = weaponDefs[currentWeaponIndex]; if (isReloading || currentAmmo === wep.maxAmmo || currentReserve <= 0 || wep.name === 'Knife') return; isReloading = true; const reloadAnim = setInterval(() => gunGroup.rotation.z += 0.1, 50); setTimeout(() => { clearInterval(reloadAnim); gunGroup.rotation.z = 0; const needed = wep.maxAmmo - currentAmmo; const toReload = Math.min(needed, currentReserve); currentAmmo += toReload; currentReserve -= toReload; isReloading = false; updateHUD(); }, wep.reloadTime); }
+
+        // Input & Physics
+        let moveForward = false, moveBackward = false, moveLeft = false, moveRight = false, canJump = true;
+        let velocity = new THREE.Vector3(), direction = new THREE.Vector3();
+        const GRAVITY = 20.0, JUMP_FORCE = 8.0, PLAYER_SPEED = 8.0, MOUSE_SENS = 0.002, TOUCH_SENS = 0.004;
+
+        if (!isMobile) {
+            document.addEventListener('click', () => { if(!matchFrozen) renderer.domElement.requestPointerLock(); });
+            document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === renderer.domElement) { document.addEventListener('mousemove', onMouseMove); document.addEventListener('mousedown', onMouseDown); document.addEventListener('mouseup', onMouseUp); } else { document.removeEventListener('mousemove', onMouseMove); document.removeEventListener('mousedown', onMouseDown); document.removeEventListener('mouseup', onMouseUp); stopShooting(); } });
+            function onMouseMove(e) { camera.rotation.y -= e.movementX * MOUSE_SENS; camera.rotation.x -= e.movementY * MOUSE_SENS; camera.rotation.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, camera.rotation.x)); }
+            function onMouseDown(e) { if (e.button === 0) startShooting(); }
+            function onMouseUp(e) { if (e.button === 0) stopShooting(); }
+            document.addEventListener('keydown', (e) => { if(matchFrozen) return; switch(e.code) { case 'KeyW': moveForward = true; break; case 'KeyS': moveBackward = true; break; case 'KeyA': moveLeft = true; break; case 'KeyD': moveRight = true; break; case 'Space': if (canJump && isAlive) velocity.y = JUMP_FORCE; canJump = false; break; case 'KeyR': reload(); break; case 'Digit1': switchWeapon(0); break; case 'Digit2': switchWeapon(1); break; case 'Digit3': switchWeapon(2); break; case 'KeyT': currentSkinIndex = (currentSkinIndex + 1) % skinDefs.length; applyWeaponSkin(); break; } });
+            document.addEventListener('keyup', (e) => { switch(e.code) { case 'KeyW': moveForward = false; break; case 'KeyS': moveBackward = false; break; case 'KeyA': moveLeft = false; break; case 'KeyD': moveRight = false; break; } });
+        }
+
+        if (isMobile) {
+            const joystickZone = document.getElementById('joystick-zone'); const joystickStick = document.getElementById('joystick-stick'); const maxDist = 40; let joyTouchId = null, joyOrigin = { x: 0, y: 0 };
+            joystickZone.addEventListener('touchstart', (e) => { e.preventDefault(); const t = e.changedTouches[0]; joyTouchId = t.identifier; joyOrigin.x = t.clientX; joyOrigin.y = t.clientY; }, { passive: false });
+            joystickZone.addEventListener('touchmove', (e) => { e.preventDefault(); for (let i = 0; i < e.changedTouches.length; i++) { const t = e.changedTouches[i]; if (t.identifier === joyTouchId) { const dx = t.clientX - joyOrigin.x, dy = t.clientY - joyOrigin.y; const dist = Math.min(Math.sqrt(dx*dx + dy*dy), maxDist), angle = Math.atan2(dy, dx); const px = Math.cos(angle)*dist, py = Math.sin(angle)*dist; joystickStick.style.transform = `translate(${px}px, ${py}px)`; const normX = px/maxDist, normY = py/maxDist; moveRight = normX > 0.2; moveLeft = normX < -0.2; moveForward = normY < -0.2; moveBackward = normY > 0.2; }}}, { passive: false });
+            const resetJoy = (e) => { for(let i=0; i<e.changedTouches.length; i++){ if(e.changedTouches[i].identifier === joyTouchId) { joyTouchId=null; joystickStick.style.transform=`translate(0px,0px)`; moveForward=moveBackward=moveLeft=moveRight=false; }}};
+            joystickZone.addEventListener('touchend', resetJoy); joystickZone.addEventListener('touchcancel', resetJoy);
+            const lookZone = document.getElementById('look-zone'); let lookTouchId = null, lastLookPos = { x:0, y:0 };
+            lookZone.addEventListener('touchstart', (e) => { e.preventDefault(); const t=e.changedTouches[0]; lookTouchId=t.identifier; lastLookPos.x=t.clientX; lastLookPos.y=t.clientY; }, { passive: false });
+            lookZone.addEventListener('touchmove', (e) => { e.preventDefault(); for(let i=0; i<e.changedTouches.length; i++){ const t=e.changedTouches[i]; if(t.identifier===lookTouchId) { camera.rotation.y -= (t.clientX - lastLookPos.x) * TOUCH_SENS; camera.rotation.x -= (t.clientY - lastLookPos.y) * TOUCH_SENS; camera.rotation.x = Math.max(-Math.PI/2, Math.min(Math.PI/2, camera.rotation.x)); lastLookPos.x=t.clientX; lastLookPos.y=t.clientY; }}}, { passive: false });
+            lookZone.addEventListener('touchend', (e) => { for(let i=0; i<e.changedTouches.length; i++){ if(e.changedTouches[i].identifier===lookTouchId) lookTouchId=null; }});
+            const setupBtn = (id, startCb, endCb) => { const el = document.getElementById(id); el.addEventListener('touchstart', (e) => { e.preventDefault(); startCb(); }, {passive: false}); el.addEventListener('touchend', (e) => { e.preventDefault(); if(endCb) endCb(); }, {passive: false}); };
+            setupBtn('btn-shoot', startShooting, stopShooting);
+            setupBtn('btn-jump', () => { if (canJump && isAlive) velocity.y = JUMP_FORCE; canJump = false; });
+            setupBtn('btn-reload', () => reload());
+            setupBtn('btn-switch', () => switchWeapon((currentWeaponIndex + 1) % weaponDefs.length));
+            setupBtn('btn-skin', () => { currentSkinIndex = (currentSkinIndex + 1) % skinDefs.length; applyWeaponSkin(); });
+        }
+
+        // Game Loop & Network
+        const clock = new THREE.Clock(); let networkTick = 0;
+
+        function initGame() {
+            socket = io();
+            
+            socket.on('connect', () => { socket.emit('authenticate', { name: myName }); });
+
+            socket.on('joinedRoom', (data) => {
+                camera.position.set(data.players[socket.id].x, data.players[socket.id].y, data.players[socket.id].z);
+                if(data.matchState === 'ended') freezeGame();
+                for (let id in data.players) { if (id !== socket.id) addRemotePlayer(data.players[id]); }
+            });
+
+            socket.on('playerJoined', (playerData) => addRemotePlayer(playerData));
+            
+            socket.on('remoteStateUpdate', (data) => {
+                const rp = remotePlayers[data.id];
+                if (rp && rp.mesh) {
+                    // Simple Lerp for smooth movement
+                    rp.mesh.position.lerp(new THREE.Vector3(data.x, data.y - 1.0, data.z), 0.2); // Offset Y because group pivot is low
+                    rp.mesh.rotation.y = data.rotY;
+                }
+            });
+
+            socket.on('playerLeft', (id) => { if (remotePlayers[id]) { scene.remove(remotePlayers[id].mesh); const idx = remotePlayerMeshes.indexOf(remotePlayers[id].bodyMat); if(idx > -1) remotePlayerMeshes.splice(idx, 1); delete remotePlayers[id]; } });
+            socket.on('remoteShot', (data) => { if (remotePlayers[data.id]) createRemoteTracer(remotePlayers[data.id].mesh, data.rotY); });
+
+            socket.on('tookDamage', (data) => {
+                health = data.newHealth; updateHUD();
+                document.getElementById('damage-overlay').style.background = 'radial-gradient(circle, transparent 30%, rgba(255,0,0,0.4) 100%)';
+                setTimeout(() => { document.getElementById('damage-overlay').style.background = 'radial-gradient(circle, transparent 50%, rgba(255,0,0,0) 100%)'; }, 200);
+            });
+
+            socket.on('playerDied', (data) => {
+                if (data.victimId === socket.id) {
+                    isAlive = false; health = 0; updateHUD();
+                    camera.rotation.x = -Math.PI / 2; // Look at floor (death effect)
+                } else if (remotePlayers[data.victimId]) {
+                    remotePlayers[data.victimId].isAlive = false;
+                    remotePlayers[data.victimId].mesh.visible = false;
+                }
+            });
+
+            socket.on('respawn', (data) => {
+                isAlive = true; health = 100; 
+                camera.position.set(data.x, 1.7, data.z); 
+                camera.rotation.x = 0; updateHUD();
+            });
+
+            socket.on('leaderboardUpdate', (lbData) => {
+                const tbody = document.querySelector('#lb-table tbody'); tbody.innerHTML = '';
+                lbData.forEach((p, i) => {
+                    const row = document.createElement('tr');
+                    row.innerHTML = `<td>${i+1}.</td><td class="lb-name">${p.name}</td><td class="lb-kills">${p.kills}/${p.deaths}</td>`;
+                    tbody.appendChild(row);
+                });
+            });
+
+            socket.on('matchEnd', (data) => {
+                freezeGame();
+                document.getElementById('winner-text').innerText = `${data.winnerName} WINS!`;
+                document.getElementById('win-screen').style.display = 'flex';
+            });
+
+            socket.on('matchRestart', () => {
+                matchFrozen = false; isAlive = true; health = 100; currentAmmo = weaponDefs[currentWeaponIndex].maxAmmo; currentReserve = weaponDefs[currentWeaponIndex].reserve; updateHUD();
+                document.getElementById('win-screen').style.display = 'none';
+                camera.position.set(Math.random() * 10 - 5, 1.7, Math.random() * 10 - 5);
+                camera.rotation.x = 0;
+                for(let id in remotePlayers) { remotePlayers[id].isAlive = true; remotePlayers[id].mesh.visible = true; }
+            });
+
+            applyWeaponSkin(); updateHUD(); animate();
+        }
+
+        function freezeGame() { matchFrozen = true; moveForward=moveBackward=moveLeft=moveRight=false; stopShooting(); if(document.pointerLockElement) document.exitPointerLock(); }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            if (matchFrozen) { renderer.render(scene, camera); return; }
+            const delta = Math.min(clock.getDelta(), 0.1);
+
+            if (isAlive) {
+                velocity.x -= velocity.x * 10.0 * delta; velocity.z -= velocity.z * 10.0 * delta;
+                velocity.y -= GRAVITY * delta; direction.z = Number(moveForward) - Number(moveBackward); direction.x = Number(moveRight) - Number(moveLeft); direction.normalize();
+                if (moveForward || moveBackward) velocity.z -= direction.z * PLAYER_SPEED * delta * 10;
+                if (moveLeft || moveRight) velocity.x -= direction.x * PLAYER_SPEED * delta * 10;
+                const forward = new THREE.Vector3(); camera.getWorldDirection(forward); forward.y = 0; forward.normalize();
+                const right = new THREE.Vector3(); right.crossVectors(forward, new THREE.Vector3(0,1,0)).normalize();
+                const moveVec = new THREE.Vector3(); moveVec.addScaledVector(forward, -velocity.z * delta); moveVec.addScaledVector(right, velocity.x * delta);
+                camera.position.add(moveVec); camera.position.y += velocity.y * delta;
+                if (camera.position.y < PLAYER_HEIGHT) { velocity.y = 0; camera.position.y = PLAYER_HEIGHT; canJump = true; }
+                camera.position.x = Math.max(-24, Math.min(24, camera.position.x)); camera.position.z = Math.max(-24, Math.min(24, camera.position.z));
+            }
+
+            networkTick++;
+            if (networkTick % 3 === 0 && socket && isAlive) {
+                socket.emit('updateState', { x: camera.position.x, y: camera.position.y, z: camera.position.z, rotY: camera.rotation.y, weapon: weaponDefs[currentWeaponIndex].name, skin: skinDefs[currentSkinIndex].name });
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
+    </script>
+</body>
+</html>
